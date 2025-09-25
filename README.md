@@ -1,4 +1,4 @@
-# ARCADIAMP: Discrete Diffusion Denoising Probabilistic Models for Antimicrobial Peptide Generation
+# ARCADIAMP: A Generative AI flow for screening highly active antimicrobial peptides (AMPs)
 
 ![Figure 1. The overview of the AMP screening pipeline.](https://github.com/IBPA/ARCADIAMP/blob/main/images/Main1.png)
 
@@ -14,12 +14,10 @@ The entire workflow is notebook-driven and runs in **JupyterLab**. CPU-only exec
 
 ## ✨ Features
 
-- **D3PM peptide generator** – second-cycle model for sequence creation.
-- **Sequence Novelty filter** – remove sequences too similar to known peptides.
-- **Ensemble ESM-2 classifiers** – 5-fold coarse and fine models for robust AMP scoring.
-- **Batch scoring & ensemble averaging** – stable probability estimates.
-- **Automatic candidate selection** – user-defined probability/novelty thresholds.
-- **CSV export** – final peptide list with per-fold and mean probabilities.
+- **Self-Learning EvoDiff-D3PM-based AMP generator** – A EvoDiff-D3PM-based AMP generator which can be iteratively trained by selected generated sequences with low predicted MIC.
+- **Two-Stage ESM-2 classifiers** – Combining a coarse-grained classifier for screening AMPs, and a fine-grained classifier for screening strong AMPs with low MIC threshold (e.g., 8 μg/ml).
+- **Sequence Novelty filter** – Evaluate the novelty by aligning the generated AMP candidates to the well-known AMPs, and filter the candidates with low novelty.
+- **Ensemble Averaging Predicted Probabilities** – To achieve more stable estimates, the prediction outcome is based on the five 5-CV models by averaging their predicted probabilities.
 
 ---
 
@@ -28,8 +26,8 @@ The entire workflow is notebook-driven and runs in **JupyterLab**. CPU-only exec
 ### 1 · Clone the repo
 
 ```bash
-git clone https://github.com/IBPA/arcadiamp-new.git
-cd arcadiamp-new
+git clone https://github.com/IBPA/ARCADIAMP.git
+cd ARCADIAMP
 ```
 
 ### 2 · Create a Conda virtual environment and install require packages
@@ -71,7 +69,7 @@ Pipeline with trained generative model and AMP classifiers
 │   └── models/          # The default path for storing the trained models                     
 │        └── trained_generative_model.tar   # The trained generative model
 │   
-├── FirstPhasePipeline(Old)/                # (Old, Archived, incomplete) Components in the First (Old) Phase Pipeline
+├── InitialScreeningPipeline/               # (Archived) Components in the Initial Screening Pipeline
 │   └── README.md
 │
 └── AMPClassifier/                          # Classifier training & inference
@@ -90,7 +88,7 @@ Pipeline with trained generative model and AMP classifiers
          │   ├── fold_4.pth
          │   └── fold_5.pth
          │   
-         ├── 90K_WEIGHTED_CLASS/ # The Trained (Non-Sample-Weighted) Coarse-Grained Classifier
+         ├── 90K_WEIGHTED_CLASS/  # The Trained (Non-Sample-Weighted) Coarse-Grained Classifier
          └── FINE_GRAINED_8/      # The Trained Fine-Grained Classifier    
 
 ```      
@@ -123,7 +121,7 @@ In addition to the arguments, the following file or directory paths should be sp
 
 **Warning**: The pipeline runs until it generates enough candidates that satisfied the criteria. Try to loose the criteria by setting higher similarity/identity threshold or lower probability thresholds of AMP classifiers if it takes too long time.
 
- ### B. Separate Module Execution
+### B. Separate Module Execution
 You can train the generative model and AMP classifiers and replace them in the pipeline.
 
 #### Generative Model (D3PM) -- Training
@@ -218,9 +216,12 @@ Open an [issue](https://github.com/IBPA/ARCADIAMP/issues) or contact us at [tagk
 
 ---
 
-## Citation
+## Reference
+The original sources of the main components in ARCADIAMP are listed as follows. The paper of this pipeline will be available later once it is published:
 
-**To be defined**
+- **[D3PM generative model](https://arxiv.org/abs/2107.03006)**
+- **[EvoDiff-D3PM generative model for generating peptide sequences](https://www.biorxiv.org/content/10.1101/2023.09.11.556673v2.full)** [(Github Repository)](https://github.com/microsoft/evodiff)
+- **[ESM-2 Model for predicting AMP activity](https://www.science.org/doi/10.1126/science.ade2574)** [(Github Repository)](https://github.com/facebookresearch/esm)
 
 ---
 
