@@ -6,7 +6,7 @@ Welcome to ARCADIAMP! This repository provides all the code, notebooks, and trai
 
 1. **Generate** novel antimicrobial peptide (AMP) candidates using a discrete denoising diffusion probabilistic model (D3PM)
 2. **Predict** AMP activity with coarse-grained and fine-grained ESM-2 classifier ensembles for screening AMPs and strong AMPs, respectively
-3. **Filter** the generated AMP candidates for high sequence novelty by comparing against known AMPs
+3. **Filter** the generated AMP candidates with low sequence novelty by comparing against known AMPs
 
 The workflow is fully notebook-driven and runs in **JupyterLab**. While CPU-only execution is supported, a **GPU is strongly recommended** for optimal training and inference speed.
 
@@ -17,7 +17,7 @@ The workflow is fully notebook-driven and runs in **JupyterLab**. While CPU-only
 ## ✨ Features
 
 - **Self-Learning EvoDiff-D3PM AMP Generator** – Iteratively retrain models using selected generated sequences with low predicted MIC values
-- **Two-Stage ESM-2 Classifiers** – Combines coarse-grained and fine-grained activity classifiers that first screen AMPs, then screen strong AMPs (low MIC threshold, e.g., ≤8 μg/ml)
+- **Two-Stage ESM-2 Classifiers** – Combines coarse-grained and fine-grained activity classifiers that first screen AMPs, then screen strong AMPs (low MIC threshold, e.g., <8 μg/ml)
 - **Sequence Novelty Filter** – Align generated candidates to well-known AMPs and filter for high novelty using customizable similarity and identity thresholds
 - **Ensemble Averaging** – Provides stable activity predictions via averaging across five 5-fold cross-validation models
 - **Flexible Configuration** – Easily adjust thresholds, model parameters, and output specifications through notebook parameters
@@ -97,18 +97,18 @@ ARCADIAMP/
 ├── AMPClassifier/                      # AMP activity classification
 │   ├── notebooks/
 │   │   ├── Train_Coarse_Grained.ipynb  # Train coarse-grained AMP classifier
-│   │   ├── Train_Fine_Grained.ipynb    # Train fine-grained activity classifier
+│   │   ├── Train_Fine_Grained.ipynb    # Train fine-grained strong AMP classifier (MIC <8 μg/ml)
 │   │   ├── Predict_Coarse_Grained.ipynb # Predict using coarse-grained model
 │   │   └── Predict_Fine_Grained.ipynb  # Predict using fine-grained model
 │   └── models/                         # Trained classifier models
-│       ├── 90K_WEIGHTED_CLASS_AND_INSTANCES/  # Coarse-grained (sample-weighted)
+│       ├── 90K_WEIGHTED_CLASS_AND_INSTANCES/  # Trained weights of the Coarse-grained model (samplewise cross-entropy weights applied)
 │       │   ├── fold_1.pth              # 5-fold CV model files
 │       │   ├── fold_2.pth
 │       │   ├── fold_3.pth
 │       │   ├── fold_4.pth
 │       │   └── fold_5.pth
-│       ├── 90K_WEIGHTED_CLASS/         # Coarse-grained (class-weighted only)
-│       └── FINE_GRAINED_8/             # Fine-grained classifier (8 μg/ml threshold)    
+│       ├── 90K_WEIGHTED_CLASS/         # Trained weights of the coarse-grained model (equal sample cross-entropy weights applied)
+│       └── FINE_GRAINED_8/             # Trained weights of the fine-grained classifier (MIC threshold of 8 μg/ml)    
 │
 ├── FirstPhasePipeline(Old)/            # 📁 Archived components from initial pipeline
 └── results/                            # Default output directory for results
@@ -123,7 +123,7 @@ ARCADIAMP/
 For end-to-end AMP candidate generation, run **`FullPipeline.ipynb`**. This notebook orchestrates all components and is the easiest way to get started.
 
 **Key Configuration Parameters:**
-- `N_FINAL_PEPTIDES`: Number of final AMP candidates to generate (default: varies)
+- `N_FINAL_PEPTIDES`: Number of final AMP candidates to generate
 - `SIM_THRESHOLD`: Similarity threshold for novelty filtering (0.0-1.0, default: 0.45, lower = stricter)
 - `IDENTITY_THRESHOLD`: Identity threshold for novelty filtering (0.0-1.0, default: 0.65, lower = stricter)  
 - `COARSE_THRESHOLD`: Coarse-grained classifier probability cutoff (default: 0.9998)
@@ -139,7 +139,6 @@ For end-to-end AMP candidate generation, run **`FullPipeline.ipynb`**. This note
 **⚠️ Important Notes:**
 - The pipeline generates candidates iteratively until enough meet all criteria
 - If too few candidates pass filters, consider loosening `SIM_THRESHOLD` or `IDENTITY_THRESHOLD`  
-- Monitor memory usage with large `N_FINAL_PEPTIDES` values
 
 ### 🔧 B. Module-by-Module Execution (Advanced)
 
@@ -160,21 +159,21 @@ For custom training or detailed control over each component, use individual note
 - `OUTPUT_FILE`: Path for saving trained model (e.g., `../models/model_epoch5.tar`)
 
 **Optional Parameters:**
-- `LAMBDA_LOSS_CROSS_ENTROPY` (default: 0.0002) - Cross entropy loss contribution
-- `LAMBDA_LOSS_LVB` (default: 1) - LVB loss contribution
+- `LAMBDA_LOSS_CROSS_ENTROPY` (default: 0.0002) - The contribution factor of the samplewise cross-entropy loss (see the original D3PM paper for details)
+- `LAMBDA_LOSS_LVB` (default: 1) - The contribution factor of the LVB loss (see the original D3PM paper for details)
 - `DIFFUSION_TIMESTEPS` (default: 500) - Number of diffusion timesteps
 - `N_EPOCHS` (default: 500) - Training epochs
 
-**📋 Dataset Preparation:** Use `GenerativeModel/data/ampdata_second_phase/DatasetPreparation/create_peptide_dataset_complete_with_toxicity.ipynb` to prepare training datasets from AMP sequences and MIC/toxicity tables.
+**📋 Dataset Preparation:** Use `GenerativeModel/data/ampdata_second_phase/DatasetPreparation/create_peptide_dataset_complete_with_toxicity.ipynb` to prepare training datasets (especially samplewise cross-entropy weights) from AMP sequences and MIC/toxicity tables.
 
-#### 2. Generative Model (D3PM) – Candidate Generation  
+#### 2. Generative Model (D3PM) – AMP Candidate Generation  
 **Notebook:** `GenerativeModel/notebooks/GenerateCandidates.ipynb`
 
 **Required Parameters:**
 - `MODAL_PATH`: Path to trained generative model (e.g., `../models/model_epoch5.tar`)
 - `OUTPUT_AMP_CANDIDATE_FILE`: Output CSV file path (e.g., `../results/AMP_Candidates.csv`)
-- `N_CANDIDATES`: Number of candidates to generate
-- `LENGTH_CANDIDATE`: Length of generated peptides
+- `N_CANDIDATES`: Number of AMP candidates to generate
+- `LENGTH_CANDIDATE`: Peptide length of generated AMP candidates
 
 #### 3. Coarse-Grained AMP Classifier – Training
 **Notebook:** `AMPClassifier/notebooks/Train_Coarse_Grained.ipynb`
@@ -188,7 +187,7 @@ For custom training or detailed control over each component, use individual note
 
 **Optional Parameters:**
 - `NON_AMP_CLASS_WEIGHT` (default: 12) - Sample weight for non-AMP class
-- `USE_INSTANCE_WEIGHTING` (default: True) - Enable sample weighting during training  
+- `USE_INSTANCE_WEIGHTING` (default: True) - Enable sample weighting during training 
 - `BATCH_SIZE` (default: 64) - Training batch size
 - `NUM_EPOCHS` (default: 100) - Number of training epochs
 
@@ -210,8 +209,8 @@ For custom training or detailed control over each component, use individual note
 
 **Optional Parameters:**
 - `THRESHOLD` (default: 8) - MIC threshold (μg/ml) for positive/negative classification
-- `USE_INSTANCE_WEIGHTING` (default: True) - Enable sample weighting
-- `BATCH_SIZE` (default: 64) - Training batch size
+- `USE_INSTANCE_WEIGHTING` (default: True) - Enable sample weighting during training
+- `BATCH_SIZE` (default: 32) - Training batch size
 - `NUM_EPOCHS` (default: 100) - Number of training epochs
 
 #### 6. Fine-Grained AMP Classifier – Prediction
@@ -236,7 +235,6 @@ For custom training or detailed control over each component, use individual note
 - **Too few candidates**: If the pipeline generates insufficient candidates, try:
   - Lowering `SIM_THRESHOLD` or `IDENTITY_THRESHOLD` (less strict novelty filtering)
   - Lowering `COARSE_THRESHOLD` or `FINE_AMP_PROB` (less strict activity prediction)
-  - Increasing the initial generation batch size
 
 ### Common Issues & Solutions
 
@@ -271,7 +269,7 @@ For custom training or detailed control over each component, use individual note
 
 - **Issues & Bug Reports**: Open an [issue](https://github.com/IBPA/ARCADIAMP/issues) on GitHub
 - **General Questions**: Email us at [tagkopouloslab@ucdavis.edu](mailto:tagkopouloslab@ucdavis.edu)
-- **Collaboration Inquiries**: Contact the Tagkopoulos Lab at UC Davis
+- **Collaboration Inquiries**: Contact the [Tagkopoulos Lab at UC Davis](http://tagkopouloslab.ucdavis.edu/)
 
 ---
 
