@@ -5,14 +5,12 @@ This module provides functions to evaluate the novelty of generated peptide cand
 by comparing them against known AMP sequences using sequence alignment and identity metrics.
 
 Key Functions:
+- is_novel: Determine if a candidate peptide is novel based on similarity and identity thresholds. Similarity evaluation is performed in this function.
 - eval_identity: Calculate sequence identity from alignment results
-- levenshtein_similarity: Compute Levenshtein-based sequence similarity
-- is_novel: Determine if a candidate peptide is novel based on similarity and identity thresholds
 
 Usage:
     from Bio.Align import PairwiseAligner
     from Bio.Align import substitution_matrices
-    import Levenshtein
     from NoveltyEvaluation import is_novel, eval_identity
     
     # Set up aligner
@@ -22,12 +20,6 @@ Usage:
     # Check novelty
     is_candidate_novel = is_novel(aligner, candidate_seq, accepted_seqs, known_seqs, 0.45, 0.65)
 """
-
-try:
-    import Levenshtein
-except ImportError:
-    print("Warning: python-Levenshtein not found. Install with: pip install python-Levenshtein")
-    Levenshtein = None
 
 
 def eval_identity(score_alignment):
@@ -111,35 +103,6 @@ def eval_identity(score_alignment):
     if cur_score == 0 and whole_aligned_length == 0:
         return 0.0
     return cur_score / whole_aligned_length if whole_aligned_length > 0 else 0.0
-
-
-def levenshtein_similarity(seq1, seq2):
-    """
-    Calculate Levenshtein-based sequence similarity.
-    
-    This function computes similarity as 1 - (edit_distance / max_length),
-    providing a normalized similarity score between 0 and 1.
-    
-    Args:
-        seq1 (str): First sequence
-        seq2 (str): Second sequence
-        
-    Returns:
-        float: Similarity score between 0.0 and 1.0, where 1.0 means identical sequences
-        
-    Note:
-        Requires python-Levenshtein package. If not available, function will return 0.
-    """
-    if Levenshtein is None:
-        print("Warning: Levenshtein module not available, returning 0 similarity")
-        return 0.0
-        
-    if not seq1 or not seq2:
-        return 0.0
-        
-    dist = Levenshtein.distance(seq1, seq2)
-    max_len = max(len(seq1), len(seq2))
-    return 1 - (dist / max_len) if max_len > 0 else 0.0
 
 
 def is_novel(aligner, candidate, accepted, known, threshold, identity_threshold):
