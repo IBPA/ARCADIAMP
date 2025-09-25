@@ -1,6 +1,6 @@
 # ARCADIAMP: Discrete Diffusion Denoising Probabilistic Models for Antimicrobial Peptide Generation
 
-![Figure 1. The overview of the AMP screening pipeline.](https://github.com/IBPA/ARCDIAMP/blob/main/images/Main1.png)
+![Figure 1. The overview of the AMP screening pipeline.](https://github.com/IBPA/ARCADIAMP/blob/main/images/Main1.png)
 
 This repository contains **all** the code, notebooks, and trained models required to:
 
