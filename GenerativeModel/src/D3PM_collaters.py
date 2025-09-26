@@ -1,3 +1,11 @@
+"""
+D3PM Data Collation Module for ARCADIAMP
+
+This module adapted the file collater.py in the EvoDiff-D3PM model (https://github.com/microsoft/evodiff).
+
+All contents is same as the original file except the __call__ method in D3PMCollater class which added the samplewise (cross-entropy) weight field for each sequence. 
+"""
+
 import numpy as np
 import torch
 from evodiff.utils import Tokenizer
@@ -134,13 +142,12 @@ class D3PMCollater(object):
         # Pre pad one-hot arrays
         pad_one_hot = torch.zeros((self.K))
 
-        tokenized = [torch.tensor(self.tokenizer.tokenize(s), dtype=torch.int64) for s in sequences] #CHANGED
-
-        #### ADDED FOR WEIGHTS OF SEQUENCES
-
-        weights = [torch.tensor(s[1], dtype=torch.double) for s in sequences]
+        #### THE CHANGED PART in ARCADIAMP ####
+        tokenized = [torch.tensor(self.tokenizer.tokenize(s), dtype=torch.int64) for s in sequences]
         
-        ###################################
+        weights = [torch.tensor(s[1], dtype=torch.double) for s in sequences]  #Samplewise (cross-entropy) sequence weights
+        
+        #### END THE CHANGED PART in ARCADIAMP ####
         
         max_len = max(len(t) for t in tokenized)
 
@@ -173,9 +180,11 @@ class D3PMCollater(object):
             q_x[i, :D, :] = q_x_t
         src = _pad(src, self.tokenizer.pad_id)
         tokenized = _pad(tokenized, self.tokenizer.pad_id)
+
+        #### THE CHANGED PART in ARCADIAMP -- the weight field is added####
         return (src.to(torch.long), src_one_hot.to(torch.double), torch.tensor(timesteps), tokenized.to(torch.long),
                 one_hot.to(torch.double), self.Q, self.Q_bar, q_x.to(torch.double), torch.tensor(weights)) # ADDED weights.to(torch.double) #, q_x_minus1.to(torch.double))
-
+        #### END THE CHANGED PART in ARCADIAMP ####
 
 class D3PMCollaterMSA(object):
     """

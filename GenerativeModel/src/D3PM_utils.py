@@ -1,3 +1,7 @@
+"""
+D3PM utility functions for ARCADIAMP
+This module totally adapted the file utils.py in the EvoDiff-D3PM model (https://github.com/microsoft/evodiff) for convience.
+"""
 import torch
 import evodiff
 import numpy as np
@@ -157,6 +161,7 @@ class Tokenizer(object):
         self.gap = gap
         self.start = start
         self.stop = stop
+                      
         self.a_to_i = {u: i for i, u in enumerate(self.alphabet)}
         self.i_to_a = np.array(self.alphabet)
         if path_to_blosum is not None:
@@ -187,6 +192,10 @@ class Tokenizer(object):
     @property
     def stop_id(self):
         return self.tokenize(self.stop)[0]
+
+             
+                     
+                                         
 
     def q_blosum(self):
         q = np.array([i for i in self.matrix_dict.values()])
@@ -518,4 +527,5 @@ def eval_disopred_output(out_fpath, ref_df, prefix='', num_seqs=100):
         print("MEAN TRUE SCORE", og_df['score'][s:e].mean())
         mean_gen_score.append(gen_df['score'][s:e].mean())
 
-    return mean_gen_score #, mean_og_score
+    return mean_gen_score #, mean_og_score             
+                                      

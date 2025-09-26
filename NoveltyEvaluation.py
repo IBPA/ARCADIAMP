@@ -1,6 +1,45 @@
+"""
+Novelty Evaluation Module for ARCADIAMP
+
+This module provides functions to evaluate the novelty of generated peptide candidates
+by comparing them against known AMP sequences using sequence alignment and identity metrics.
+
+Key Functions:
+- is_novel: Determine if a candidate peptide is novel based on similarity and identity thresholds. Similarity evaluation is performed in this function.
+- eval_identity: Calculate sequence identity from alignment results
+
+Usage:
+    from Bio.Align import PairwiseAligner
+    from Bio.Align import substitution_matrices
+    from NoveltyEvaluation import is_novel, eval_identity
+    
+    # Set up aligner
+    aligner = PairwiseAligner()
+    aligner.substitution_matrix = substitution_matrices.load("BLOSUM62")
+    
+    # Check novelty
+    is_candidate_novel = is_novel(aligner, candidate_seq, accepted_seqs, known_seqs, 0.45, 0.65)
+"""
+
+
 def eval_identity(score_alignment):
+    """
+    Calculate sequence identity from pairwise alignment results.
+    
+    This function computes the percentage of identical residues between two aligned sequences,
+    accounting for gaps and alignment fragments.
+    
+    Args:
+        score_alignment: Bio.Align alignment object containing alignment information
+        
+    Returns:
+        float: Identity ratio between 0.0 and 1.0, where 1.0 means 100% identity
+        
+    Raises:
+        Exception: If alignment fragments have unexpected gap patterns
+    """
     if len(score_alignment[0].aligned) == 0:
-        return 0
+        return 0.0
 
     fragment_num = len(score_alignment[0].aligned[0])
     cur_score = 0
@@ -13,6 +52,7 @@ def eval_identity(score_alignment):
         gap_len_A = None
         gap_len_B = None
 
+        # Process sequence A fragments
         if last_fragment_A is None:
             last_fragment_A = score_alignment[0].aligned[0][i]
         else:
@@ -23,6 +63,7 @@ def eval_identity(score_alignment):
             
             last_fragment_A = score_alignment[0].aligned[0][i]
 
+        # Process sequence B fragments
         if last_fragment_B is None:
             last_fragment_B = score_alignment[0].aligned[1][i]
         else:
@@ -33,58 +74,93 @@ def eval_identity(score_alignment):
 
             last_fragment_B = score_alignment[0].aligned[1][i]
 
-        if not (gap_len_A is None):
+        # Check for valid gap patterns and add gap length to total
+        if gap_len_A is not None:
             if min(gap_len_A, gap_len_B) > 0 or max(gap_len_A, gap_len_B) == 0:
-                print(score_alignment[0])
-                print(score_alignment[0].aligned[0])
-                print(score_alignment[0].aligned[1])
-                raise('!')
-            whole_aligned_length = whole_aligned_length + max(gap_len_A, gap_len_B)
+                print(f"Alignment error detected:")
+                print(f"Alignment: {score_alignment[0]}")
+                print(f"Aligned A: {score_alignment[0].aligned[0]}")
+                print(f"Aligned B: {score_alignment[0].aligned[1]}")
+                raise Exception("Invalid gap pattern in alignment")
+            whole_aligned_length += max(gap_len_A, gap_len_B)
 
-        aligned_part_A = score_alignment.sequences[0][score_alignment[0].aligned[0][i][0]:score_alignment[0].aligned[0][i][1]]
-        aligned_part_B = score_alignment.sequences[1][score_alignment[0].aligned[1][i][0]:score_alignment[0].aligned[1][i][1]]
+        # Extract aligned portions and count matches
+        aligned_part_A = score_alignment.sequences[0][
+            score_alignment[0].aligned[0][i][0]:score_alignment[0].aligned[0][i][1]
+        ]
+        aligned_part_B = score_alignment.sequences[1][
+            score_alignment[0].aligned[1][i][0]:score_alignment[0].aligned[1][i][1]
+        ]
 
-        #print(aligned_part_A)
-        #print(aligned_part_B)
-        whole_aligned_length = whole_aligned_length + len(aligned_part_A)
+        whole_aligned_length += len(aligned_part_A)
         
+        # Count identical positions
         for j in range(len(aligned_part_A)):
             if aligned_part_A[j] == aligned_part_B[j]:
-                cur_score = cur_score + 1
+                cur_score += 1
 
+    # Return identity ratio
     if cur_score == 0 and whole_aligned_length == 0:
-        return 0
-    return cur_score / whole_aligned_length
-    
+        return 0.0
+    return cur_score / whole_aligned_length if whole_aligned_length > 0 else 0.0
 
-def levenshtein_similarity(seq1, seq2):
-    dist = Levenshtein.distance(seq1, seq2)
-    max_len = max(len(seq1), len(seq2))
-    return 1 - (dist / max_len) if max_len > 0 else 0
 
 def is_novel(aligner, candidate, accepted, known, threshold, identity_threshold):
+    """
+    Determine if a candidate peptide is novel based on similarity and identity criteria.
     
+    This function evaluates novelty by comparing a candidate sequence against both 
+    previously accepted sequences and known reference sequences using alignment-based
+    similarity and identity metrics.
+    
+    Args:
+        aligner: Bio.Align.PairwiseAligner object configured for sequence alignment
+        candidate (str): Candidate peptide sequence to evaluate
+        accepted (list): List of previously accepted peptide sequences
+        known (list): List of known reference peptide sequences
+        threshold (float): Similarity threshold (0-1). Candidates above this are rejected
+        identity_threshold (float): Identity threshold (0-1). Candidates above this are rejected
+        
+    Returns:
+        bool: True if the candidate is novel (passes both thresholds), False otherwise
+        
+    Notes:
+        - Lower thresholds mean stricter novelty requirements
+        - Function prints rejection reasons when candidates fail thresholds
+        - Uses alignment scoring normalized by self-alignment score
+    """
+    # Get self-alignment score for normalization
     score_self = aligner.align(candidate, candidate)
-    cur_best_similarity = 0
+    if not score_self or score_self.score == 0:
+        return False
+    
+    cur_best_similarity = 0.0
     cur_best_alignment = None
+    
+    # Compare against all existing sequences (accepted + known)
     for existing in accepted + known:
         score_alignment = aligner.align(candidate, existing)
+        if not score_alignment:
+            continue
+            
+        # Calculate normalized similarity score
         cur_similarity_score = score_alignment.score / score_self.score
 
+        # Track best (highest) similarity
         if cur_best_similarity < cur_similarity_score:
             cur_best_similarity = cur_similarity_score
             cur_best_alignment = score_alignment
-            
-        #if levenshtein_similarity(candidate, existing) > threshold:
-        #    return False
 
+    # Check similarity threshold
     if cur_best_similarity >= threshold:
-        print("Similarity Fail:" + str(cur_best_similarity))
+        print(f"Similarity filter failed: {cur_best_similarity:.4f} >= {threshold}")
         return False
 
-    cur_identity_ratio = eval_identity(cur_best_alignment)
-    if cur_identity_ratio >= identity_threshold:
-        print("Identity Fail:" + str(cur_identity_ratio))
-        return False
+    # Check identity threshold using best alignment
+    if cur_best_alignment is not None:
+        cur_identity_ratio = eval_identity(cur_best_alignment)
+        if cur_identity_ratio >= identity_threshold:
+            print(f"Identity filter failed: {cur_identity_ratio:.4f} >= {identity_threshold}")
+            return False
         
     return True

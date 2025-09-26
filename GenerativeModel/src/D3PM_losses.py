@@ -1,3 +1,9 @@
+"""
+D3PM loss metric for ARCADIAMP
+This module adapted the file losses.py in the EvoDiff-D3PM model (https://github.com/microsoft/evodiff).
+All contents is same as the original file except a new class D3PMCEWeightedLoss is added for calculating the cross-entropy loss for each sequence
+"""
+
 import torch
 from torch.nn import CrossEntropyLoss, KLDivLoss
 from evodiff.utils import Tokenizer
@@ -97,9 +103,7 @@ class D3PMCELoss(CrossEntropyLoss):
         ce_loss = super().forward(p_unpadded, t_unpadded)
         return ce_loss # mean for entire batch
 
-# ADDED WEIGHTED LOSS
-# CHANGED TO INCLUDE PER SEQUENCE WEIGHTS
-# CHANGED REDUCTION TO NONE
+#### THE CHANGED PART in ARCADIAMP -- ADDED THE CLASS D3PMCEWeightedLoss####
 class D3PMCEWeightedLoss(CrossEntropyLoss):
     """
     Wrapped Standard cross entropy loss to deal with padding in inputs
@@ -147,6 +151,7 @@ class D3PMCEWeightedLoss(CrossEntropyLoss):
         weighted_loss = summed_losses * seq_weights
         
         return weighted_loss.mean() # mean for entire batch
+#### END THE CHANGED PART in ARCADIAMP ####
 
 class D3PMLVBLoss(KLDivLoss):
     """
