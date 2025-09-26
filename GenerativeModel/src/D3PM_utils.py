@@ -1,23 +1,7 @@
 """
-D3PM Utilities Module for ARCADIAMP
-
-This module provides utility functions for the D3PM (Discrete Denoising Diffusion Probabilistic Models)
-implementation used in the ARCADIAMP generative model pipeline.
-
-Key Components:
-- Tokenizer: Handles sequence tokenization and detokenization
-- Matrix operations: BLOSUM matrix loading and processing
-- Diffusion schedules: Beta schedules for the diffusion process
-- File I/O utilities: FASTA parsing and sequence processing
-
-Dependencies:
-- torch, numpy, pandas
-- evodiff and sequence_models packages
-- sklearn for matrix normalization
-
-Author: ARCADIAMP Team
+D3PM utility functions for ARCADIAMP
+This module totally adapted the file utils.py in the EvoDiff-D3PM model (https://github.com/microsoft/evodiff) for convience.
 """
-
 import torch
 import evodiff
 import numpy as np
@@ -32,243 +16,144 @@ import subprocess
 import os
 import urllib
 
-
 def loadMatrix(path):
     """
-    Load a BLOSUM substitution matrix from file.
-    
-    Adapted from https://pypi.org/project/blosum/
-    Reads a BLOSUM matrix in NCBI format like:
-    https://www.ncbi.nlm.nih.gov/IEB/ToolBox/C_DOC/lxr/source/data/BLOSUM62
-    
-    Args:
-        path (str): Path to BLOSUM matrix file
-        
+    Taken from https://pypi.org/project/blosum/
+    Edited slightly from original implementation
+
+    Reads a Blosum matrix from file. Changed slightly to read in larger blosum matrix
+    File in a format like:
+        https://www.ncbi.nlm.nih.gov/IEB/ToolBox/C_DOC/lxr/source/data/BLOSUM62
+    Input:
+        path: str, path to a file.
     Returns:
-        dict: Dictionary mapping amino acid pairs to substitution scores
-        
-    Raises:
-        EOFError: If the matrix file is malformed or incomplete
+        blosumDict: Dictionary, The blosum dict
     """
+
     with open(path, "r") as f:
         content = f.readlines()
 
     blosumDict = {}
+
     header = True
-    
     for line in content:
         line = line.strip()
 
-        # Skip comment lines starting with semicolon
+        # Skip comments starting with #
         if line.startswith(";"):
             continue
 
         linelist = line.split()
 
-        # Extract amino acid labels from header row
+        # Extract labels only once
         if header:
             labelslist = linelist
             header = False
+
+            # Check if all AA are covered
+            #if not len(labelslist) == 25:
+            #    print("Blosum matrix may not cover all amino-acids")
             continue
 
-        # Validate row length matches header
         if not len(linelist) == len(labelslist) + 1:
-            raise EOFError(f"BLOSUM file row length mismatch: {len(linelist)} vs {len(labelslist) + 1}")
+            print(len(linelist), len(labelslist))
+            # Check if line has as may entries as labels
+            raise EOFError("Blosum file is missing values.")
 
-        # Build dictionary mapping AA pairs to scores
+        # Add Line/Label combination to dict
         for index, lab in enumerate(labelslist, start=1):
             blosumDict[f"{linelist[0]}{lab}"] = float(linelist[index])
 
-    # Validate matrix is square
+    # Check quadratic
     if not len(blosumDict) == len(labelslist) ** 2:
-        raise EOFError(f"BLOSUM matrix not square: {len(blosumDict)} entries for {len(labelslist)} AAs")
-        
+        print(len(blosumDict), len(labelslist))
+        raise EOFError("Blosum file is not quadratic.", len(blosumDict), len(labelslist)**2)
     return blosumDict
 
 
 def cumprod_matrix(a):
     """
-    Compute cumulative product of transition matrices for diffusion process.
-    
-    Takes a list of transition matrices and outputs the cumulative products (Q_bar) 
-    at each timestep, which represent the noise schedule progression.
-    
-    Args:
-        a (list): List of transition matrices (torch tensors)
-        
-    Returns:
-        list: List of cumulative product matrices
+    Takes a list of transition matrices and ouputs a list of the cumulative products (Q_bar) at each timestep
     """
-    a_bar = [a[0]]  # Initialize with first matrix
+    a_bar = [a[0]]  # initialize w/ first item in list
     start = a[0]
-    
     for i in range(len(a) - 1):
         a_prod_temp = torch.mm(start, a[i + 1])
         start = a_prod_temp
-        a_bar.append(a_prod_temp)
-        
+        a_bar.append(a_prod_temp)  # update start
     return a_bar
-
 
 def softmax(x):
     """
-    Compute softmax function over input array.
-    
-    Args:
-        x (np.array): Input array
-        
-    Returns:
-        np.array: Softmax-normalized array
+    Compute softmax over x
     """
-    exp_x = np.exp(x - np.max(x))  # Numerical stability
-    return exp_x / np.sum(exp_x, axis=0)
-
+    return np.exp(x)/np.sum(np.exp(x),axis=0)
 
 def double_stochastic(q):
-    """
-    Make a matrix doubly stochastic through iterative normalization.
-    
-    A doubly stochastic matrix has rows and columns that sum to 1.
-    This is achieved through alternating row and column normalization.
-    
-    Args:
-        q (np.array): Input matrix to normalize
-        
-    Returns:
-        np.array: Doubly stochastic matrix
-    """
-    q_norm = normalize(q, axis=1, norm='l1')  # Row normalization
-    
-    # Iterate until convergence (columns also sum to 1)
-    while not np.isclose(np.min(np.sum(q_norm, axis=0)), 1):
-        q_norm = normalize(q_norm, axis=0, norm='l1')  # Column normalization
-        q_norm = normalize(q_norm, axis=1, norm='l1')  # Row normalization
-        
+    q_norm = normalize(q, axis=1, norm='l1')
+    while not np.isclose(np.min(np.sum(q_norm, axis=0)), 1): # only checking that one value converges to 1 (prob best to do all 4 min/max)
+        q_norm = normalize(q_norm, axis=0, norm='l1')
+        q_norm = normalize(q_norm, axis=1, norm='l1')
     return q_norm
 
-
-def _beta_schedule(num_timesteps, schedule='linear', start=1e-5, end=0.999, max_val=8):
+def _beta_schedule(num_timesteps, schedule='linear', start=1e-5, end=0.999, max=8):
     """
-    Generate beta schedule for diffusion process variance.
-    
-    Different schedules control how noise is added over diffusion timesteps.
-    
-    Args:
-        num_timesteps (int): Number of diffusion timesteps
-        schedule (str): Schedule type - 'linear', 'sohl-dickstein', 'cosine', 'exp'
-        start (float): Starting value for variance
-        end (float): Ending value for variance  
-        max_val (float): Maximum value for exponential schedule
-        
-    Returns:
-        torch.Tensor: Beta values for each timestep
-        
-    Raises:
-        ValueError: If schedule type is not recognized
+    Variance schedule for adding noise
+    Start/End will control the magnitude of sigmoidal and cosine schedules.
     """
     if schedule == 'linear':
         betas = torch.linspace(start, end, num_timesteps)
     elif schedule == 'sohl-dickstein':
-        betas = torch.linspace(0, num_timesteps-1, num_timesteps)
-        betas = 1 / (num_timesteps - betas + 1)
+        betas = torch.linspace(0,num_timesteps-1, num_timesteps)
+        betas = 1/(num_timesteps - betas + 1)
     elif schedule == "cosine":
         betas = torch.linspace(np.pi / 2, 0, num_timesteps)
         betas = torch.cos(betas) * (end - start) + start
     elif schedule == "exp":
-        betas = torch.linspace(0, max_val, num_timesteps)
+        betas = torch.linspace(0, max, num_timesteps)
         betas = torch.exp(betas) * (end - start) + start
     else:
-        raise ValueError("Must select a valid schedule: ['linear', 'sohl-dickstein', 'cosine', 'exp']")
-        
+        print("Must select a valid schedule; ['linear', 'sohl-dickstein', 'cosine', 'exp']")
     return betas
 
 def read_fasta(fasta_path, seq_file, info_file, index_file):
     """
-    Parse FASTA file and extract sequences with corresponding index files.
-    
-    This function processes a FASTA file and creates separate files for sequences,
-    headers, and indices. This only needs to be run once to clean/prepare data.
-    
-    Args:
-        fasta_path (str): Path to input FASTA file
-        seq_file (str): Output path for sequences
-        info_file (str): Output path for sequence headers/info
-        index_file (str): Output path for sequence indices
+    Read fasta and extract sequences, write out a corresponding index file w/ headers
+    Only needs to be done 1x to clean data
     """
-    with open(fasta_path) as f_in, \
-         open(seq_file, 'w') as f_out, \
-         open(info_file, 'w') as info_out, \
-         open(index_file, 'w') as i_out:
-        
-        current_seq = ''
+    with open(fasta_path) as f_in, open(seq_file, 'w') as f_out, open(info_file, 'w') as info_out, open(index_file, 'w') as i_out:
+        current_seq = ''  # sequence string
         index = 0
-        
         for line in f_in:
-            if line.startswith('>'):
-                # Write index and header info for previous sequence
-                if index > 0:
-                    f_out.write(current_seq + "\n")
-                    
-                i_out.write(str(index) + "\n")
-                info_out.write(line)
-                index += 1
-                current_seq = ''
+            if line[0] == '>':
+                # print(line)
+                i_out.write(str(index)+"\n")
+                info_out.write(line)  # line containing seq info
+                index+=1
+                current_seq += "\n"
+                # print(len(current_seq))
+                f_out.write(current_seq)
+                current_seq = ''  # new line for new seq
             else:
-                # Accumulate sequence data (remove newline)
-                current_seq += line.strip()
-        
-        # Write the last sequence
-        if current_seq:
-            f_out.write(current_seq + "\n")
-
+                current_seq += line[:-1]
 
 def parse_fasta(seq_file, idx):
     """
-    Extract a specific sequence from processed sequence file by index.
-    
-    Args:
-        seq_file (str): Path to processed sequence file
-        idx (int): Zero-based index of sequence to extract
-        
-    Returns:
-        str: Sequence at the specified index
+    Reads seq_file from processing steps, and will extract sequence at a given index
     """
     sequence = ''
-    
     with open(seq_file) as f_in:
-        for line_num, line in enumerate(f_in):
-            if line_num == idx:
-                sequence = line.strip()
+        for l, line in enumerate(f_in):
+            if l == idx:
+                sequence += (line[:-1])
                 break
-                
     return sequence
 
 
 class Tokenizer(object):
-    """
-    Sequence tokenizer for converting between strings and token indices.
-    
-    This class handles tokenization of protein sequences for the D3PM model,
-    supporting both multiple sequence alignments (MSAs) and individual sequences.
-    
-    Attributes:
-        alphabet (list): Amino acid alphabet used for tokenization
-        all_aas (list): All amino acids including special tokens
-        pad, mask, gap, start, stop (str): Special tokens
-        sequences (bool): Whether to use sequence mode (no gaps) vs MSA mode
-        K (int): Vocabulary size (number of tokens)
-        
-    Args:
-        protein_alphabet: Protein alphabet to use (default: MSA_ALPHABET)
-        pad, mask, gap, start, stop: Special token characters
-        path_to_blosum (str, optional): Path to BLOSUM matrix file
-        sequences (bool): If True, exclude gaps for sequence-only models
-    """
-    
-    def __init__(self, protein_alphabet=MSA_ALPHABET, pad=MSA_PAD, mask=MASK, 
-                 all_aas=MSA_AAS, gap=GAP, start=START, stop=STOP, 
-                 path_to_blosum=None, sequences=False):
-        
+    """Convert between strings and index"""
+    def __init__(self, protein_alphabet=MSA_ALPHABET, pad=MSA_PAD, mask=MASK, all_aas=MSA_AAS, gap=GAP, start=START,
+                 stop=STOP, path_to_blosum=None, sequences=False):
         self.alphabet = list("".join(protein_alphabet))
         self.all_aas = list("".join(all_aas))
         self.pad = pad
@@ -276,386 +161,371 @@ class Tokenizer(object):
         self.gap = gap
         self.start = start
         self.stop = stop
-        
-        # Create bidirectional mapping between characters and indices
-        self.a_to_i = {aa: i for i, aa in enumerate(self.alphabet)}
+                      
+        self.a_to_i = {u: i for i, u in enumerate(self.alphabet)}
         self.i_to_a = np.array(self.alphabet)
-        
-        # Load BLOSUM matrix if provided
         if path_to_blosum is not None:
             self.matrix = loadMatrix(path_to_blosum)
             self.matrix_dict = dict(self.matrix)
-        
-        self.sequences = sequences
+        self.sequences = sequences # only needed for D3PM MSA vs Seq
         self.K = len(self.all_aas)
-        
-        # For sequence models, exclude gaps from vocabulary
-        if self.sequences:
-            self.K = len(self.all_aas[:-1])  # Remove gaps
+        if self.sequences: # This only matters for D3PM models
+            self.K = len(self.all_aas[:-1]) # slice out GAPS for sequences
+        #print("K is :", self.K)
 
     @property
     def pad_id(self):
-        """Get token ID for padding character."""
-        return self.tokenize([self.pad])[0]
+         return self.tokenize(self.pad)[0]
 
     @property
     def mask_id(self):
-        """Get token ID for mask character."""
-        return self.tokenize([self.mask])[0]
+        return self.tokenize(self.mask)[0]
 
     @property
     def gap_id(self):
-        """Get token ID for gap character."""
-        return self.tokenize([self.gap])[0]
+        return self.tokenize(self.gap)[0]
 
     @property
     def start_id(self):
-        """Get token ID for start character."""
-        return self.tokenize([self.start])[0]
+        return self.tokenize(self.start)[0]
 
     @property
     def stop_id(self):
-        """Get token ID for stop character."""
-        return self.tokenize([self.stop])[0]
+        return self.tokenize(self.stop)[0]
+
+             
+                     
+                                         
 
     def q_blosum(self):
-        """
-        Create Q matrix from BLOSUM substitution matrix for diffusion process.
-        
-        Converts the BLOSUM matrix to a transition matrix suitable for D3PM,
-        applying softmax and double stochastic normalization.
-        
-        Returns:
-            torch.Tensor: Transition matrix based on BLOSUM scores
-        """
-        if not hasattr(self, 'matrix_dict'):
-            raise ValueError("BLOSUM matrix not loaded. Provide path_to_blosum in constructor.")
-            
-        # Reshape BLOSUM scores into matrix format
-        q = np.array(list(self.matrix_dict.values()))
-        q = q.reshape((len(self.all_aas), len(self.all_aas)))
-        
-        # Apply softmax and make doubly stochastic
+        q = np.array([i for i in self.matrix_dict.values()])
+        q = q.reshape((len(self.all_aas),len(self.all_aas)))
         q = softmax(q)
         q = double_stochastic(q)
         q = torch.tensor(q)
-        
-        # Reorder matrix based on MSA_ALPHABET ordering
+        # REORDER BLOSUM MATRIX BASED ON MSA_ALPHABET (self.alphabet, self.a_to_i)
         new_q = q.clone()
         i2_to_a = np.array(list(BLOSUM_ALPHABET))
-        
         for i, row in enumerate(new_q):
             for j, value in enumerate(row):
-                key = i2_to_a[i], i2_to_a[j]
-                new_indices = [self.a_to_i[k] for k in key]
-                new_q[new_indices[0], new_indices[1]] = q[i, j]
-        
-        # For sequence models, remove gap dimension
+                ind1, ind2 = [i, j]
+                key = i2_to_a[ind1], i2_to_a[ind2]
+                new1, new2 = [self.a_to_i[k] for k in key]
+                new_q[new1, new2] = q[ind1, ind2]
+        #IF TRAINING SEQUENCES - DROP GAP
         if self.sequences:
             new_q = new_q[:-1, :-1]
-            
         return new_q
 
-    def q_blosum_schedule(self, timesteps=500, schedule='exp', max_val=6):
+    def q_blosum_schedule(self, timesteps=500, schedule='exp', max=6):
         """
-        Generate BLOSUM-based diffusion schedule.
-        
-        Creates time-dependent transition matrices based on BLOSUM scores
-        for the diffusion process.
-        
-        Args:
-            timesteps (int): Number of diffusion timesteps
-            schedule (str): Beta schedule type for noise progression
-            max_val (float): Maximum value for exponential schedule
-            
-        Returns:
-            tuple: (Q_prod, Q_t) - Cumulative products and step matrices
+        betas = 'exp' use exp scheme for beta schedule
         """
-        print(f"Using {schedule} schedule")
+        print(schedule)
         q = self.q_blosum()
-        betas = _beta_schedule(timesteps, schedule=schedule, max_val=max_val)
+        betas = _beta_schedule(timesteps, schedule=schedule, max=max)
         betas = betas / betas.max() + 1/timesteps
-        
-        Q_t = []  # Step-wise transition matrices
-        
+        Q_t = [] # scheduled matrix
         for i in range(timesteps):
-            # Off-diagonal elements scaled by beta and BLOSUM scores
-            q_non_diag = torch.ones((self.K, self.K)) * q * betas[i]
-            
-            # Diagonal elements ensure rows sum to 1
-            norm_constant = (1 - q_non_diag.sum(axis=0))
-            q_diag = torch.eye(self.K) * norm_constant
-            
+            q_non_diag = torch.ones((self.K,self.K)) * q * betas[i]
+            norm_constant = (1 - (q_non_diag).sum(axis=0))
+            q_diag = torch.tensor(np.identity(self.K)) * norm_constant
             R = q_diag + q_non_diag
             Q_t.append(R)
-        
-        # Compute cumulative products
         Q_prod = cumprod_matrix(Q_t)
-        Q_prod = torch.stack(Q_prod)
-        Q_t = torch.stack(Q_t)
-        
+        Q_prod = torch.stack(Q_prod) # cumprod of matrices
+        Q_t = torch.stack(Q_t) # scheduled matrix
         return Q_prod, Q_t
 
     def q_random_schedule(self, timesteps=500, schedule='sohl-dickstein'):
-        """
-        Generate uniform random diffusion schedule.
-        
-        Creates time-dependent transition matrices with uniform off-diagonal
-        transitions for the diffusion process.
-        
-        Args:
-            timesteps (int): Number of diffusion timesteps
-            schedule (str): Beta schedule type
-            
-        Returns:
-            tuple: (Q_prod, Q_t) - Cumulative products and step matrices
-        """
-        print(f"Using {schedule} schedule")
+        print(schedule)
         betas = _beta_schedule(timesteps, schedule=schedule)
-        Q_t = []
-        
+        Q_t = []  # scheduled matrix
         for i in range(len(betas)):
-            # Uniform off-diagonal transitions
-            q_non_diag = torch.ones((self.K, self.K)) / self.K * betas[i]
-            
-            # Diagonal elements to ensure proper normalization
-            norm_constant = (1 - q_non_diag.sum(axis=0))
-            q_diag = torch.eye(self.K) * norm_constant
-            
+            q_non_diag = torch.ones((self.K,self.K)) / self.K * betas[i]
+            norm_constant = (1 - (q_non_diag).sum(axis=0))
+            q_diag = torch.tensor(np.identity(self.K)) * norm_constant
             R = q_diag + q_non_diag
             Q_t.append(R)
-        
         Q_prod = cumprod_matrix(Q_t)
-        Q_prod = torch.stack(Q_prod)
-        Q_t = torch.stack(Q_t)
-        
+        Q_prod = torch.stack(Q_prod)  # cumprod of matrices
+        Q_t = torch.stack(Q_t)  # scheduled matrix
         return Q_prod, Q_t
 
     def tokenize(self, seq):
-        """
-        Convert sequence to token indices.
-        
-        Args:
-            seq (list or str): Sequence to tokenize (expects list format)
-            
-        Returns:
-            np.array: Array of token indices
-        """
-        if isinstance(seq, str):
-            return np.array([self.a_to_i[a] for a in seq])
-        else:
-            return np.array([self.a_to_i[a] for a in seq[0]])  # For nested lists
+        return np.array([self.a_to_i[a] for a in seq[0]]) # for nested lists
 
     def tokenizeMSA(self, seq):
-        """
-        Convert MSA sequence to token indices (non-nested format).
-        
-        Args:
-            seq (str): Sequence to tokenize
-            
-        Returns:
-            np.array: Array of token indices
-        """
-        return np.array([self.a_to_i[a] for a in seq])
+        return np.array([self.a_to_i[a] for a in seq]) # not nested
 
     def untokenize(self, x):
-        """
-        Convert token indices back to sequence string.
-        
-        Args:
-            x (torch.Tensor or array-like): Token indices to convert
-            
-        Returns:
-            str: Sequence string
-        """
         if torch.is_tensor(x):
             return "".join([self.i_to_a[int(t.item())] for t in x])
         else:
             return "".join([self.i_to_a[t] for t in x])
 
     def one_hot(self, tokenized):
-        """
-        Convert tokenized sequence to one-hot encoding.
-        
-        Args:
-            tokenized (torch.Tensor): Token indices
-            
-        Returns:
-            torch.Tensor: One-hot encoded tensor
-        """
+        "one hot encode according to indexing"
+        #print(tokenized, self.K)
         x_onehot = torch.nn.functional.one_hot(tokenized, num_classes=self.K)
-        return x_onehot.to(torch.float)
+        return x_onehot.to(torch.double)
 
     def undo_one_hot(self, x_onehot):
-        """
-        Convert one-hot encoding back to token indices.
-        
-        Args:
-            x_onehot (torch.Tensor): One-hot encoded tensor
-            
-        Returns:
-            list: List of token indices
-        """
-        tokenized = [np.where(r == 1)[0] for r in x_onehot]
+        "one hot -> seq"
+        tokenized = [np.where(r==1)[0] for r in x_onehot]
         return tokenized
 
-# Utility functions for sequence processing and analysis
-
 def parse_txt(fasta_file):
-    """
-    Read sequences from text file output (e.g., from PGP models).
-    
-    Args:
-        fasta_file (str): Path to text file containing sequences
-        
-    Returns:
-        list: List of sequence strings
-    """
+    "Read output of PGP seqs from text file"
     train_seqs = []
-    
     with open(fasta_file, 'r') as file:
-        reader = csv.reader(file)
-        for row in reader:
-            if len(row) >= 1 and not row[0].startswith('>'):
-                train_seqs.append(str(row[0]))
-                
+        filecontent = csv.reader(file)
+        for row in filecontent:
+            if len(row) >= 1:
+                if row[0][0] != '>':
+                    train_seqs.append(str(row[0]))
     return train_seqs
 
-
-def normalize_list(values):
-    """
-    Normalize a list of values to sum to 1.
-    
-    Args:
-        values (list): List of numeric values
-        
-    Returns:
-        list: Normalized values that sum to 1
-    """
-    total = sum(values)
-    return [item / total for item in values] if total > 0 else values
-
+def removekey(d, list_of_keys):
+    r = d.copy()
+    for key in list_of_keys:
+        del r[key]
+    return r
 
 def csv_to_dict(generate_file):
-    """
-    Parse generated sequences from CSV and count amino acid frequencies.
-    
-    Args:
-        generate_file (str): Path to CSV file with generated sequences
-        
-    Returns:
-        OrderedDict: Amino acid counts in standard order
-    """
     seqs = ''
-    
     with open(generate_file, 'r') as file:
-        reader = csv.reader(file)
-        for row in reader:
-            if len(row) >= 1 and not row[0].startswith('>'):
-                seqs += str(row[0])
-
-    # Initialize counter with all amino acids
-    aminos_gen = Counter({
-        'A': 0, 'M': 0, 'R': 0, 'T': 0, 'D': 0, 'Y': 0, 'P': 0, 'F': 0, 
-        'L': 0, 'E': 0, 'W': 0, 'I': 0, 'N': 0, 'S': 0, 'K': 0, 'Q': 0, 
-        'H': 0, 'V': 0, 'G': 0, 'C': 0, 'X': 0, 'B': 0, 'Z': 0, 'U': 0, 
-        'O': 0, 'J': 0, '-': 0
-    })
+        filecontent = csv.reader(file)
+        for row in filecontent:
+            if len(row) >= 1:
+                if row[0][0] != '>':
+                    seqs += str(row[0])
+    aminos_gen = Counter(
+        {'A': 0, 'M': 0, 'R': 0, 'T': 0, 'D': 0, 'Y': 0, 'P': 0, 'F': 0, 'L': 0, 'E': 0, 'W': 0, 'I': 0, 'N': 0, 'S': 0, \
+         'K': 0, 'Q': 0, 'H': 0, 'V': 0, 'G': 0, 'C': 0, 'X': 0, 'B': 0, 'Z': 0, 'U': 0, 'O': 0, 'J': 0, '-': 0})
     aminos_gen.update(seqs)
 
-    # Return in standard order
-    order_of_keys = [
-        'A', 'M', 'R', 'T', 'D', 'Y', 'P', 'F', 'L', 'E', 'W', 'I', 'N', 'S',
-        'K', 'Q', 'H', 'V', 'G', 'C', 'X', 'B', 'Z', 'J', 'O', 'U', '-'
-    ]
+    order_of_keys = ['A','M','R','T','D','Y','P','F','L','E','W','I','N','S',
+                     'K','Q','H','V','G','C','X','B','Z','J','O','U','-']
     list_of_tuples = [(key, aminos_gen[key]) for key in order_of_keys]
-    
-    return OrderedDict(list_of_tuples)
+    aminos_gen_ordered = OrderedDict(list_of_tuples)
+    return aminos_gen_ordered
 
-
-def download_model(model_name):
-    """
-    Download pre-trained model from Zenodo repository.
-    
-    Args:
-        model_name (str): Name of model to download
-        
-    Returns:
-        dict: Model state dictionary
-        
-    Raises:
-        Exception: If model cannot be downloaded
-    """
-    if model_name == 'carp-38M':
-        url = "https://zenodo.org/record/6564798/files/carp_38M.pt?download=1"
-    elif model_name == 'carp-640M':
-        url = "https://zenodo.org/record/6564798/files/carp_640M.pt?download=1"
-    else:
-        url = f"https://zenodo.org/record/8045076/files/{model_name}.tar?download=1"
-    
-    try:
-        state_dict = torch.hub.load_state_dict_from_url(
-            url, progress=True, map_location=torch.device('cpu')
-        )
-    except urllib.error.HTTPError as e:
-        raise Exception(f"Could not load {url}. Check if model name '{model_name}' is correct.")
-    
-    return state_dict
-
-
-# Additional utility functions for MSA analysis and matrix operations
-# (Keeping relevant functions but removing overly specialized ones)
+def normalize_list(list):
+    norm = sum(list)
+    new_list = [item / norm for item in list]
+    return new_list
 
 def get_matrix(all_pairs, all_aa_pairs, alphabet):
-    """
-    Build substitution matrix from amino acid pairs.
-    
-    Args:
-        all_pairs (list): Observed amino acid pairs
-        all_aa_pairs (list): All possible amino acid pairs
-        alphabet (list): Amino acid alphabet
-        
-    Returns:
-        np.array: Substitution matrix
-    """
     count_map = {}
-    
-    # Count observed pairs
-    for pair in all_pairs:
-        count_map[pair] = count_map.get(pair, 0) + (1 / 63)
-    
-    # Add zero counts for unobserved pairs
+    for i in all_pairs:
+        count_map[i] = count_map.get(i, 0) + (1 / 63)
     for aa_pair in all_aa_pairs:
-        if aa_pair not in count_map:
+        if aa_pair not in count_map.keys():
+            pass
             count_map[aa_pair] = 0
-    
-    # Convert to matrix format
-    sorted_dict = {k: count_map[k] for k in sorted(count_map.keys())}
-    matrix_values = list(sorted_dict.values())
-    matrix = np.asarray(matrix_values).reshape(len(alphabet), len(alphabet))
-    
-    return matrix
+    _dict = {k: count_map[k] for k in sorted(count_map.keys())}
+    _matrix = list(_dict.values())
+    _matrix = np.asarray(_matrix).reshape(len(alphabet), len(alphabet))
+    return _matrix
+
+
+def get_pairs(array, alphabet):
+    all_pairs = []
+    all_q_val = []
+    for b in np.arange(array.shape[0]):
+        curr_msa = array[b]
+        for col in np.arange(curr_msa.shape[1]):
+            q_val = curr_msa[0, col]
+            if q_val < len(alphabet):
+                q_val = curr_msa[0, col]
+                all_q_val.append(q_val)
+                col_vals = list(curr_msa[1:, col])
+                col_vals = filter(lambda val: val < len(alphabet), col_vals)
+                curr_pairs = [(q_val, v) for v in col_vals]
+                all_pairs.append(curr_pairs)
+    all_pairs = list(itertools.chain(*all_pairs))
+    return all_pairs
 
 
 def normalize_matrix(data, alphabet):
-    """
-    Normalize substitution matrix and extract key statistics.
-    
-    Args:
-        data (np.array): Raw substitution matrix
-        alphabet (list): Amino acid alphabet
-        
-    Returns:
-        tuple: (normalized_table, matrix_values, diagonal_values)
-    """
     alpha_labels = list(alphabet)
     table = pd.DataFrame(data, index=alpha_labels, columns=alpha_labels)
-    
-    # Column-wise normalization
-    table = table / table.sum(axis=0)
+    table = table / table.sum(axis=0)  # normalize
     table.fillna(0, inplace=True)
-    
+
     table_vals = table.values
     table_diag_vals = np.diag(table)
-    
     return table, table_vals, table_diag_vals
+
+def extract_seq_a3m(generate_file):
+    "Get sequences from A3M file"
+    list_of_seqs = []
+    with open(generate_file, 'r') as file:
+            filecontent = csv.reader(file)
+            for row in filecontent:
+                if len(row) >= 1:
+                    if row[0][0] != '>':
+                        list_of_seqs.append(str(row[0]))
+    return list_of_seqs[1:]
+
+def get_pairwise(msa, alphabet):
+    all_pairs = []
+    queries = msa[:, 0, :]
+    for row in queries:
+        row = row.astype(int)
+        curr_query = list(row[row < len(alphabet)])
+        curr_query = [alphabet[c] for c in curr_query if c < len(alphabet)]
+        curr_pairs = itertools.permutations(curr_query, 2)
+        all_pairs.append(list(curr_pairs))
+    all_pairs = list(itertools.chain(*all_pairs))
+    return all_pairs
+
+def download_model(model_name):
+    if model_name == 'carp-38M':
+        url = f"https://zenodo.org/record/6564798/files/carp_38M.pt?download=1"
+    elif model_name == 'carp-640M':
+        url = f"https://zenodo.org/record/6564798/files/carp_640M.pt?download=1"
+    else:
+        url = f"https://zenodo.org/record/8045076/files/" + model_name + ".tar?download=1"
+    try:
+        state_dict = torch.hub.load_state_dict_from_url(url, progress=True, map_location=torch.device('cpu'))
+    
+    except urllib.error.HTTPError as e:
+        raise Exception(f"Could not load {url}, check if you specified a correct model name?")
+    return state_dict
+
+def download_generated_sequences(model_name):
+    # TODO update when uploaded on zenodo
+    sequence_list = "curl -O"
+    return sequence_list
+
+def run_omegafold(fpath, fasta_file="generated_samples_string.fasta", gpu=0):
+    """
+    Wrapper for running omegafold
+    """
+    out_fpath = os.path.join(fpath, 'pdb/')
+    if os.path.exists(out_fpath):
+        print("Deleting old omegafold runs")
+        os.system("rm -rf "+out_fpath)
+    if not os.path.exists(out_fpath):
+        os.makedirs(out_fpath)
+        print("Running omegafold")
+        subprocess.run(["omegafold", os.path.join(fpath,fasta_file), os.path.join(out_fpath)], capture_output=True)
+
+def clean_pdb(fpath, data_top_dir, pdb):
+    """
+    Clean up PDBs taken directly from pdb.org
+    Extract ATOM lines -> _clean.pdb
+    Re-number residues -> _reres.pdb
+    """
+    data_dir = data_top_dir + 'scaffolding-pdbs/'
+    #fpath = os.path.join(fpath, 'pdb/')
+    clean_pdb_string=''
+    with open(os.path.join(data_dir, pdb+'.pdb')) as f:
+        for line in f:
+            if "ATOM" in line.split()[0]:
+                clean_pdb_string += line
+    f.close()
+    clean_pdb_string+='END'
+
+    with open(os.path.join(fpath, pdb+'_clean.pdb'), 'w') as f:
+        f.write(clean_pdb_string)
+    f.close()
+
+    reres_file = open(os.path.join(fpath, pdb+'_reres.pdb'), 'w')
+    subprocess.call(["pdb_reres", os.path.join(fpath, pdb+'_clean.pdb')],
+                                 stdout=reres_file)
+
+def run_tmscore(fpath, pdb, num_seqs, path_to_tmscore='TMscore', amlt=False, reres=False):
+    """
+    Wrapper for evaluating TM Scores
+    """
+    out_fpath = os.path.join(fpath, 'pdb/')
+    assert os.path.exists(out_fpath), "Can't find out_fpath, did you run omegafold?"
+    tm_scores = []
+    for i in range(num_seqs):
+        #print("EVAL SEQ", i)
+        temp_file = open(os.path.join(out_fpath, 'temp_tmscores.txt'), 'w')
+        if amlt:
+            subprocess.call(['./'+path_to_tmscore, os.path.join(out_fpath, pdb + '_reference.pdb'),
+                            os.path.join(out_fpath,'SEQUENCE_'+str(i)+'.pdb'),  '-seq'],
+                        stdout=temp_file)
+        else:
+            #if reres:
+            print("NOT USING RERES") # Manually switching between reference and re-res for multi-chain PDB TMscores - add more efficient approach
+            ref_path = os.path.join(out_fpath, pdb + '_reference.pdb')
+            #else:
+            #    ref_path = os.path.join(out_fpath, pdb + '_reference.pdb')
+            print(ref_path)
+            subprocess.call([path_to_tmscore, ref_path,
+                             os.path.join(out_fpath, 'SEQUENCE_' + str(i) + '.pdb'),  '-seq'],
+                            stdout=temp_file)
+        with open(os.path.join(out_fpath, 'temp_tmscores.txt')) as f:
+            for line in f:
+                if len(line.split())>1 and "TM-score" == line.split()[0]:
+                    tm_scores.append(line.split()[2])
+                    #print(line.split()[2])
+        f.close()
+    # Write all scores to file
+    with open(os.path.join(out_fpath, 'tmscores.txt'), 'w') as f:
+        [f.write(score+'\n') for score in tm_scores]
+    f.close()
+
+def wrap_dr_bert(out_fpath, generated_fasta_file='generated_samples_string.fasta', path_to_dr_bert='DR-BERT/',
+                 out_file='out.pkl'):
+    """
+    Wrapper for evaluating TM Scores
+    """
+    assert os.path.exists(out_fpath), "Can't find out path to generated_samples_string.fasta"
+
+    subprocess.call(['python', path_to_dr_bert+'get_scores_fasta.py', path_to_dr_bert+'DR-BERT-final/',
+                        out_fpath+generated_fasta_file, out_fpath+out_file])
+
+def read_dr_bert_output(out_fpath, prefix, path_to_disorder_pickle, path_to_order_pickle, disorder_df, order_df):
+    drbert_disorder_out = pd.read_pickle(path_to_disorder_pickle)
+    drbert_order_out = pd.read_pickle(path_to_order_pickle)
+    mean_disorder_score = []
+    mean_order_score = []
+
+    for i in range(len(disorder_df)):
+        s = disorder_df['start_idxs'][i]
+        e = disorder_df['end_idxs'][i]
+        order_s = order_df['start_idxs'][i]
+        order_e = order_df['end_idxs'][i]
+        mean_disorder_score.append(drbert_disorder_out['score'][i][s:e].mean())
+        mean_order_score.append(drbert_order_out['score'][i][order_s:order_e].mean())
+        evodiff.plot.plot_idr_drbert_multiple(out_fpath + '/plots/', prefix+'_disorder_', drbert_disorder_out, s, e, drbert_order_out, order_s, order_e, i)
+
+    return mean_disorder_score, mean_order_score
+
+def wrap_disopred(fasta_file='gen_seq_0.fasta', path_to_disopred='BLAST+/run_disopred_plus.pl'):
+    """
+    Wrapper for running disopred
+    """
+    assert os.path.exists(fasta_file), "Can't find out path to .fasta"
+    subprocess.call([path_to_disopred, fasta_file])
+
+def eval_disopred_output(out_fpath, ref_df, prefix='', num_seqs=100):
+    "Eval output of gen and true sequences from disopred"
+    mean_gen_score = []
+    for i in range(num_seqs):
+        s = ref_df['start_idxs'][i]
+        e = ref_df['end_idxs'][i]
+
+        print(s,e)
+
+        gen_file = out_fpath + prefix+'gen_seq_' +str(i)+'.diso'
+        og_file = out_fpath + 'true_seq_'+str(i)+'.diso'
+        gen_df = pd.read_csv(gen_file, delim_whitespace=True, comment='#', names=['resid', 'residue', 'marker', 'score'])
+        og_df = pd.read_csv(og_file, delim_whitespace=True, comment='#', names=['resid', 'residue', 'marker', 'score'])
+
+        evodiff.plot.plot_idr(out_fpath+'/plots/'+prefix+'gen_seq_', gen_df, s, e, i)
+        evodiff.plot.plot_idr(out_fpath+'/plots/'+prefix+'true_seq_', og_df, s, e, i)
+
+        print("MEAN GEN SCORE", gen_df['score'][s:e].mean())
+        print("MEAN TRUE SCORE", og_df['score'][s:e].mean())
+        mean_gen_score.append(gen_df['score'][s:e].mean())
+
+    return mean_gen_score #, mean_og_score             
+                                      
