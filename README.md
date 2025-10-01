@@ -73,15 +73,17 @@ ARCADIAMP/
 │   
 ├── GenerativeModel/                    # D3PM generative model components
 │   ├── config/
-│   │   └── config38M_second_phase.json # Model configuration file
-│   ├── data/ 
-│   │   └── ampdata_second_phase/       # Training data directory                 
-│   │       ├── DatasetPreparation/     # Scripts for preparing training datasets
-│   │       │   └── create_peptide_dataset_complete_with_toxicity.ipynb
-│   │       ├── consensus.fasta         # AMP sequences for training 
-│   │       ├── sample_weights.json     # Sample weights for training sequences
-│   │       ├── lengths_and_offsets.npz # Sequence processing indices
-│   │       └── splits.json             # Train/validation/test split indices
+│   │   └── config38M.json # Model configuration file
+│   │
+│   ├── data/                           # Training data directory                        
+│   │   ├── DatasetPreparation/         # Scripts for preparing training datasets
+│   │   │   └── create_peptide_dataset_complete_with_toxicity.ipynb
+│   │   │
+│   │   ├── consensus.fasta             # AMP sequences for training 
+│   │   ├── sample_weights.json         # Sample weights for training sequences
+│   │   ├── lengths_and_offsets.npz     # Sequence processing indices
+│   │   └── splits.json                 # Train/validation/test split indices
+│   │
 │   ├── notebooks/                          
 │   │   ├── Train_GenerativeModel.ipynb # Train the generative model
 │   │   └── GenerateCandidates.ipynb    # Generate AMP candidates
@@ -110,7 +112,7 @@ ARCADIAMP/
 │       ├── 90K_WEIGHTED_CLASS/         # Trained weights of the coarse-grained model (equal sample cross-entropy weights applied)
 │       └── FINE_GRAINED_8/             # Trained weights of the fine-grained classifier (MIC threshold of 8 μg/ml)    
 │
-├── FirstPhasePipeline(Old)/            # 📁 Archived components from initial pipeline
+├── PreliniminaryPipeline(Old)/         # Archived components of the preliniminary pipeline
 └── results/                            # Default output directory for results
 ```      
 
@@ -148,7 +150,7 @@ For custom training or detailed control over each component, use individual note
 **Notebook:** `GenerativeModel/notebooks/Train_GenerativeModel.ipynb`
 
 **Required Parameters:**
-- `TRAINING_DATA_DIR`: Directory containing training data (e.g., `../data/ampdata_second_phase/`)
+- `TRAINING_DATA_DIR`: Directory containing training data (e.g., `../data/`)
   
   Must contain these four files:
   - `consensus.fasta` - AMP sequences for training
@@ -164,7 +166,7 @@ For custom training or detailed control over each component, use individual note
 - `DIFFUSION_TIMESTEPS` (default: 500) - Number of diffusion timesteps
 - `N_EPOCHS` (default: 500) - Training epochs
 
-**📋 Dataset Preparation:** Use `GenerativeModel/data/ampdata_second_phase/DatasetPreparation/create_peptide_dataset_complete_with_toxicity.ipynb` to prepare training datasets (especially samplewise cross-entropy weights) from AMP sequences and MIC/toxicity tables.
+**📋 Dataset Preparation:** Use `GenerativeModel/data/DatasetPreparation/create_peptide_dataset_complete_with_toxicity.ipynb` to prepare training datasets (especially samplewise cross-entropy weights) from AMP sequences and MIC/toxicity tables.
 
 #### 2. Generative Model (D3PM) – AMP Candidate Generation  
 **Notebook:** `GenerativeModel/notebooks/GenerateCandidates.ipynb`
