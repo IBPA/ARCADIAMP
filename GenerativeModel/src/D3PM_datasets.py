@@ -1,3 +1,7 @@
+"""
+D3PM utility functions for ARCADIAMP
+This module totally adapted the file datasets.py in the EvoDiff-D3PM model (https://github.com/microsoft/evodiff) for convience.
+"""
 from typing import Union
 from pathlib import Path
 import lmdb

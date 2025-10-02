@@ -1,0 +1,5 @@
+parameter,value
+MIC_threshold,8
+total_sequences,8496
+high_activity_count,1976
+low_activity_count,6520
