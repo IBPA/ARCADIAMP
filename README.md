@@ -260,13 +260,6 @@ For custom training or detailed control over each component, use individual note
 
 ---
 
-## 👥 Authors & Contributors
-
-- **Konstantinos Markakis** - [@cmarkak](https://github.com/cmarkak)
-- **ChengEn Tan** - [@bigghost2054](https://github.com/bigghost2054)
-
----
-
 ## 📫 Contact & Support
 
 - **Issues & Bug Reports**: Open an [issue](https://github.com/IBPA/ARCADIAMP/issues) on GitHub
@@ -283,7 +276,7 @@ For custom training or detailed control over each component, use individual note
 - **ESM-2 Protein Model**: Lin et al. "Language models of protein sequences at the scale of evolution enable accurate structure prediction" *Science 2022* ([doi:10.1126/science.ade2574](https://www.science.org/doi/10.1126/science.ade2574)) | [GitHub](https://github.com/facebookresearch/esm)
 
 ### Citation
-*The paper describing ARCADIAMP is currently under review. Please check back for citation information.*
+- Markakis et al. "Discovery of potent low-toxicity antimicrobial peptides through diffusion modeling" (*under review*)
 
 ---
 
